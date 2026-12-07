@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>花鼓戏人 · 湘潭花鼓戏角色</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#0a0a0f; overflow:hidden; font-family:"Microsoft YaHei",sans-serif; }
+canvas { display:block; }
+
+.title { position:fixed; top:5%; left:50%; transform:translateX(-50%); text-align:center; z-index:10; pointer-events:none; }
+.title h1 {
+  font-size:clamp(28px,5vw,60px); font-weight:900; letter-spacing:.3em;
+  background:linear-gradient(135deg,#ff6b6b,#ffd93d,#ff8c42);
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  animation:breathe 4s ease-in-out infinite;
+}
+.title p { margin-top:8px; font-size:clamp(10px,1.2vw,14px); letter-spacing:.5em; color:rgba(255,217,61,.5); }
+@keyframes breathe { 0%,100%{opacity:1} 50%{opacity:.7} }
+
+.roles { position:fixed; bottom:11%; left:50%; transform:translateX(-50%); display:flex; gap:10px; z-index:20; flex-wrap:wrap; justify-content:center; }
+.roles button {
+  padding:10px 18px; background:rgba(255,107,107,.08); border:1px solid rgba(255,217,61,.35);
+  color:rgba(255,217,61,.75); font-size:13px; letter-spacing:.15em; cursor:pointer;
+  transition:all .3s; font-family:inherit; white-space:nowrap;
+}
+.roles button:hover { background:rgba(255,107,107,.2); color:#ffd93d; transform:translateY(-2px); }
+.roles button.on { background:rgba(255,107,107,.35); color:#fff; border-color:#ff6b6b; box-shadow:0 0 20px rgba(255,107,107,.5); }
+
+.info { position:fixed; bottom:4.5%; left:50%; transform:translateX(-50%); text-align:center; z-index:10; pointer-events:none; width:90%; }
+.info .name { font-size:17px; color:#ffd93d; letter-spacing:.3em; margin-bottom:3px; }
+.info .desc { font-size:11px; color:rgba(255,255,255,.45); letter-spacing:.12em; }
+
+.corner { position:fixed; width:50px; height:50px; border:2px solid rgba(255,107,107,.3); z-index:10; pointer-events:none; }
+.corner.tl{top:20px;left:20px;border-right:none;border-bottom:none}
+.corner.tr{top:20px;right:20px;border-left:none;border-bottom:none}
+.corner.bl{bottom:20px;left:20px;border-right:none;border-top:none}
+.corner.br{bottom:20px;right:20px;border-left:none;border-top:none}
+
+.tip { position:fixed; top:20px; right:80px; font-size:11px; color:rgba(255,255,255,.25); z-index:10; pointer-events:none; letter-spacing:.1em; }
+</style>
+</head>
+<body>
+
+<div class="corner tl"></div><div class="corner tr"></div>
+<div class="corner bl"></div><div class="corner br"></div>
+<div class="tip">点击角色名切换 · 图片自动居中</div>
+
+<div class="title">
+  <h1>花鼓戏人</h1>
+  <p>湘潭花鼓戏 · 角色视觉</p>
+</div>
+
+<div class="roles">
+  <button class="on" data-r="0">刘海</button>
+  <button data-r="1">胡秀英</button>
+  <button data-r="2">李三娘</button>
+  <button data-r="3">蔡驼子</button>
+</div>
+
+<div class="info">
+  <div class="name" id="rname">刘海</div>
+  <div class="desc" id="rdesc">《大砍樵》· 小丑行当 · 矮桩步持斧，诙谐灵动</div>
+</div>
+
+<canvas id="c"></canvas>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, cx, cy;
+function resize(){ W=canvas.width=innerWidth; H=canvas.height=innerHeight; cx=W/2; cy=H/2; }
+resize(); addEventListener('resize', resize);
+
+const GOLD='#ffd93d', RED='#ff6b6b', ORANGE='#ff8c42';
+
+/* ===== 角色配置：每个角色独立动效参数 =====
+   motion: bounce(弹跳) / sway(摇曳) / still(静立) / tilt(倾斜)
+   amp: 动效幅度   speed: 动效速度   scale: 图片大小系数
+*/
+const roles = [
+  { name:'刘海',   desc:'《大砍樵》· 劳动小生 · 登山步挥斧，憨劲欢快',
+    file:'liuhai.png',     accent:'#ffd93d', motion:'bounce', amp:14, speed:0.06, scale:0.52 },
+  { name:'胡秀英', desc:'《大砍樵》· 花旦 · 俏步摇扇，娇俏灵动',
+    file:'huxiouying.png',    accent:'#ff69b4', motion:'sway',   amp:22, speed:0.035, scale:0.55 },
+  { name:'李三娘', desc:'《三娘过江》· 青衣 · 划船摇桨，步步惊心',
+    file:'lisanniang.png', accent:'#87ceeb', motion:'still',  amp:6,  speed:0.02, scale:0.58 },
+  { name:'蔡驼子', desc:'《驼子回门》· 短身丑 · 跛步拖行，笑里带暖',
+    file:'caituozi.png',   accent:'#98fb98', motion:'tilt',   amp:10, speed:0.05, scale:0.50 }
+];
+
+/* ===== 加载图片 ===== */
+const imgs = roles.map(r => {
+  const img = new Image();
+  img.src = r.file;
+  img.ok = false;
+  img.onload  = () => { img.ok = true; };
+  img.onerror = () => { img.ok = false; };
+  return img;
+});
+
+let role = 0, t = 0;
+
+document.querySelectorAll('.roles button').forEach(btn=>{
+  btn.onclick = ()=>{
+    document.querySelectorAll('.roles button').forEach(b=>b.classList.remove('on'));
+    btn.classList.add('on');
+    role = +btn.dataset.r;
+    document.getElementById('rname').textContent = roles[role].name;
+    document.getElementById('rdesc').textContent = roles[role].desc;
+  };
+});
+
+/* ===== 背景粒子 ===== */
+const parts = [];
+for(let i=0;i<70;i++){
+  parts.push({
+    x: Math.random()*innerWidth,
+    y: Math.random()*innerHeight,
+    s: 0.8+Math.random()*2.2,
+    v: 0.15+Math.random()*0.55,
+    w: Math.random()*Math.PI*2,
+    c: [RED,GOLD,ORANGE][Math.floor(Math.random()*3)]
+  });
+}
+function drawBg(){
+  parts.forEach(p=>{
+    p.y -= p.v;
+    p.w += 0.01;
+    p.x += Math.sin(p.w)*0.3;
+    if(p.y < -10){ p.y = H+10; p.x = Math.random()*W; }
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = p.c;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.s, 0, Math.PI*2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+}
+
+/* ===== 地面光晕 ===== */
+function drawGround(accent){
+  const g = ctx.createRadialGradient(cx, cy+H*0.22, 0, cx, cy+H*0.22, W*0.3);
+  g.addColorStop(0, accent+'33');
+  g.addColorStop(1, 'transparent');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy+H*0.22, W*0.3, H*0.05, 0, 0, Math.PI*2);
+  ctx.fill();
+}
+
+/* ===== 背后光晕（呼吸） ===== */
+function drawHalo(accent){
+  const r = Math.min(W,H)*0.26 + Math.sin(t*0.025)*18;
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  g.addColorStop(0, accent+'44');
+  g.addColorStop(0.55, accent+'1a');
+  g.addColorStop(1, 'transparent');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI*2);
+  ctx.fill();
+}
+
+/* ===== 旋转装饰环 ===== */
+function drawRing(accent){
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(t*0.004);
+  ctx.strokeStyle = accent+'3d';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(W,H)*0.31, 0, Math.PI*2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 环上四个节点
+  for(let i=0;i<4;i++){
+    const a = i*Math.PI/2;
+    const x = Math.cos(a)*Math.min(W,H)*0.31;
+    const y = Math.sin(a)*Math.min(W,H)*0.31;
+    ctx.fillStyle = accent+'88';
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* ===== 扫描线 ===== */
+function drawScan(accent){
+  const y = (t*1.8) % (H+120) - 60;
+  const g = ctx.createLinearGradient(0, y-45, 0, y+45);
+  g.addColorStop(0, 'transparent');
+  g.addColorStop(0.5, accent+'26');
+  g.addColorStop(1, 'transparent');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, y-45, W, 90);
+}
+
+/* ===== 角色动效：根据 motion 类型计算位移/旋转 ===== */
+function getMotion(cfg){
+  const s = cfg.speed, a = cfg.amp;
+  switch(cfg.motion){
+    case 'bounce': // 刘海：上下弹跳 + 轻微左右
+      return { dx: Math.sin(t*s*0.5)*a*0.35, dy: Math.abs(Math.sin(t*s))*a, rot: 0, sc: 1 };
+    case 'sway':   // 胡秀英：左右摇曳 + 轻微起伏
+      return { dx: Math.sin(t*s)*a, dy: Math.sin(t*s*2)*a*0.2, rot: Math.sin(t*s)*0.04, sc: 1 };
+    case 'still':  // 李三娘：几乎不动，只有呼吸缩放
+      return { dx: 0, dy: Math.sin(t*s)*a*0.3, rot: 0, sc: 1 + Math.sin(t*s)*0.015 };
+    case 'tilt':   // 蔡驼子：大幅左右倾斜 + 摇摆
+      return { dx: Math.sin(t*s)*a*1.2, dy: Math.abs(Math.sin(t*s*1.3))*a*0.5, rot: Math.sin(t*s)*0.09, sc: 1 };
+    default:
+      return { dx:0, dy:0, rot:0, sc:1 };
+  }
+}
+
+/* ===== 画角色 ===== */
+function drawChar(){
+  const cfg = roles[role];
+  const img = imgs[role];
+  const m = getMotion(cfg);
+
+  if(!img.ok){
+    const s = Math.min(W,H)*0.38;
+    ctx.strokeStyle = cfg.accent+'88';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8,6]);
+    ctx.strokeRect(cx-s/2, cy-s/2, s, s);
+    ctx.setLineDash([]);
+    ctx.fillStyle = cfg.accent;
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('未找到图片：' + cfg.file, cx, cy-6);
+    ctx.font = '12px sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.45)';
+    ctx.fillText('请把图片放到 index.html 同一文件夹', cx, cy+18);
+    ctx.fillText('（支持 png / jpg / jpeg）', cx, cy+38);
+    return;
+  }
+
+  const targetH = Math.min(H*cfg.scale, 560) * m.sc;
+  const ratio = img.width / img.height;
+  const targetW = targetH * ratio;
+
+  ctx.save();
+  ctx.translate(cx + m.dx, cy + m.dy);
+  ctx.rotate(m.rot);
+
+  ctx.shadowBlur = 45;
+  ctx.shadowColor = cfg.accent;
+  ctx.drawImage(img, -targetW/2, -targetH/2, targetW, targetH);
+
+  ctx.restore();
+}
+
+/* ===== 主循环 ===== */
+function loop(){
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+
+  const accent = roles[role].accent;
+
+  drawBg();
+  drawGround(accent);
+  drawHalo(accent);
+  drawRing(accent);
+  drawScan(accent);
+  drawChar();
+
+  t++;
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
